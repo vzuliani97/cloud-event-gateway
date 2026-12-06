@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+reports/
+clients/java/target/
+packaged.yaml
+.env
+*.tfstate*
+kubeconfig*

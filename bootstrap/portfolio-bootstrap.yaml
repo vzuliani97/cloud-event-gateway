@@ -1,0 +1,301 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Portfolio AWS sandbox bootstrap, deployed once by hand from the console. Creates GitHub Actions' keyless
+  access (OIDC, no stored keys) for the approved repositories, a permissions boundary with cost and region
+  guardrails, an encrypted bucket for Terraform state and deployment artifacts, and a budget with e-mail alerts.
+
+Parameters:
+  GitHubOwner:
+    Type: String
+    Default: vzuliani97
+  GitHubOwnerId:
+    Type: String
+    Default: "324683676"
+    AllowedPattern: "^[0-9]+$"
+    Description: Immutable numeric owner ID (repos created after 2026-07-15 put it in the OIDC sub claim)
+  GitHubEnvironment:
+    Type: String
+    Default: aws-sandbox
+    Description: Only workflow jobs running in this GitHub environment (which can require your approval) get AWS access
+  BudgetEmail:
+    Type: String
+    Description: Where the budget alerts go
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 20
+    MinValue: 5
+  CreateOidcProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Set to false if this account already has the token.actions.githubusercontent.com provider
+
+Conditions:
+  CreateProvider: !Equals [!Ref CreateOidcProvider, "true"]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # Trusts only this repository's jobs that run in the protected environment. Short-lived credentials (1 h).
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: portfolio-github-deploy
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              # Classic sub format (repos created before 2026-07-15) and the immutable-ID format
+              # (owner@ownerId/repo@repoId) that newer repos get by default. Owner ID is pinned.
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubOwner}/opscircuit:environment:${GitHubEnvironment}"
+                  - !Sub "repo:${GitHubOwner}/nekobet:environment:${GitHubEnvironment}"
+                  - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/cloud-event-gateway@*:environment:${GitHubEnvironment}"
+                  - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/opscircuit@*:environment:${GitHubEnvironment}"
+                  - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/nekobet@*:environment:${GitHubEnvironment}"
+      # The stacks create IAM roles, KMS keys, Lambda, EKS and VPC resources, so the role needs broad rights. Two
+      # limits keep it a sandbox role: only jobs in the approved GitHub environment can assume it, and the
+      # permissions boundary below blocks billing, the organization, this stack, other regions and costly services.
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
+      PermissionsBoundary: !Ref SandboxBoundary
+
+  SandboxBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Metadata:
+      checkov:
+        skip:
+          - { id: CKV_AWS_107, comment: "Permissions boundary: the Allow * is an upper limit, not a grant. Denies below carve it." }
+          - { id: CKV_AWS_108, comment: "Permissions boundary, not an identity policy (see CKV_AWS_107)." }
+          - { id: CKV_AWS_109, comment: "Permissions boundary; role creation is forced to keep this boundary." }
+          - { id: CKV_AWS_110, comment: "Escalation is blocked by RolesItCreatesMustKeepTheBoundary and CannotRemoveTheBoundaryOrEditIt." }
+          - { id: CKV_AWS_111, comment: "Permissions boundary, not an identity policy (see CKV_AWS_107)." }
+    Properties:
+      ManagedPolicyName: portfolio-sandbox-boundary
+      Description: Upper limit for the deploy role and every role its stacks create
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowWorkInTheSandboxRegion
+            Effect: Allow
+            Action: "*"
+            Resource: "*"
+          - Sid: DenyOtherRegions
+            Effect: Deny
+            NotAction:
+              - iam:*
+              - sts:*
+              - ce:*
+              - budgets:*
+              - route53:*
+              - cloudfront:*
+              - support:*
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                aws:RequestedRegion: !Ref AWS::Region
+          - Sid: DenyExpensiveOrOutOfScopeServices
+            Effect: Deny
+            Action:
+              - cloudhsm:*
+              - ec2:CreateNatGateway
+              - ec2:PurchaseReservedInstancesOffering
+              - ec2:RequestSpotFleet
+              - savingsplans:*
+              - sagemaker:*
+              - redshift:*
+              - redshift-serverless:*
+              - es:*
+              - aoss:*
+              - elasticache:*
+              - elasticmapreduce:*
+              - dms:*
+              - rds:CreateDBCluster
+              - shield:CreateSubscription
+              - route53domains:*
+              - aws-marketplace:Subscribe
+              - eks:UpdateClusterVersion
+            Resource: "*"
+          - Sid: SmallInstancesOnly
+            Effect: Deny
+            Action: ec2:RunInstances
+            Resource: !Sub "arn:${AWS::Partition}:ec2:*:*:instance/*"
+            Condition:
+              StringNotLike:
+                ec2:InstanceType: [t3.micro, t3.small, t3.medium, t4g.micro, t4g.small, t4g.medium]
+          - Sid: SmallSingleAzDatabasesOnly
+            Effect: Deny
+            Action: rds:CreateDBInstance
+            Resource: "*"
+            Condition:
+              StringNotLike:
+                rds:DatabaseClass: [db.t4g.micro, db.t3.micro]
+          - Sid: NoMultiAzDatabases
+            Effect: Deny
+            Action: [rds:CreateDBInstance, rds:ModifyDBInstance]
+            Resource: "*"
+            Condition:
+              Bool: { rds:MultiAz: "true" }
+          - Sid: DenyBillingAndOrganization
+            Effect: Deny
+            Action:
+              - aws-portal:*
+              - account:*
+              - organizations:*
+              - budgets:Modify*
+              - budgets:Delete*
+            Resource: "*"
+          - Sid: ProtectTheBootstrap
+            Effect: Deny
+            Action:
+              - cloudformation:DeleteStack
+              - cloudformation:UpdateStack
+              - s3:DeleteBucket
+              - s3:PutBucketPolicy
+              - s3:DeleteBucketPolicy
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
+              - !GetAtt StateBucket.Arn
+          - Sid: RolesItCreatesMustKeepTheBoundary
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+              - iam:PutRolePermissionsBoundary
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                iam:PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portfolio-sandbox-boundary"
+          - Sid: CannotRemoveTheBoundaryOrEditIt
+            Effect: Deny
+            Action:
+              - iam:DeleteRolePermissionsBoundary
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicy
+              - iam:SetDefaultPolicyVersion
+            Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portfolio-sandbox-boundary"
+
+  # Terraform state and CloudFormation artifacts: versioned, encrypted, private, TLS only.
+  # Terraform >= 1.10 locks with a lock file in the same bucket, so no DynamoDB table is needed.
+  StateBucket:
+    Type: AWS::S3::Bucket
+    Metadata:
+      checkov:
+        skip:
+          - { id: CKV_AWS_18, comment: "Access logs would need a second bucket; versioning keeps every state change." }
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "portfolio-state-${AWS::AccountId}-${AWS::Region}"
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-state-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+          - Id: expire-deploy-artifacts
+            Status: Enabled
+            Prefix: artifacts/
+            ExpirationInDays: 14
+
+  StateBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StateBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt StateBucket.Arn
+              - !Sub "${StateBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # E-mails at USD 5, 10 and 15 of actual spend and at 100% of forecast spend. Budgets alert, they do not
+  # stop spending, and billing data can lag by hours: teardown discipline is still required.
+  SandboxBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: portfolio-sandbox
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: ABSOLUTE_VALUE
+            Threshold: 5
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: ABSOLUTE_VALUE
+            Threshold: 10
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: ABSOLUTE_VALUE
+            Threshold: 15
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+
+Outputs:
+  DeployRoleArn:
+    Description: Save as the AWS_DEPLOY_ROLE_ARN variable of the GitHub environment
+    Value: !GetAtt DeployRole.Arn
+  StateBucketName:
+    Description: Save as the TF_STATE_BUCKET and ARTIFACT_BUCKET variables of the GitHub environment
+    Value: !Ref StateBucket
+  PermissionsBoundaryArn:
+    Description: Save as the PERMISSIONS_BOUNDARY_ARN variable of the GitHub environment
+    Value: !Ref SandboxBoundary

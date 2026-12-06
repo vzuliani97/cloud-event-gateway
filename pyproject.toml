@@ -1,0 +1,23 @@
+[project]
+name = "cloud-event-gateway"
+version = "0.1.0"
+description = "Secure asynchronous document ingestion on AWS (personal portfolio project)"
+requires-python = ">=3.13"
+license = "MIT"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "DTZ", "BLE"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S311", "E402", "I001"]
+"tools/*" = ["S311"]
+"src/gateway/api.py" = ["BLE001"]   # top-level guard: log and return 500
+"src/gateway/worker.py" = ["BLE001"] # any infra error becomes a retry

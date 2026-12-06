@@ -1,0 +1,74 @@
+name: deploy
+
+# Manual only. Deploys the sandbox stack with short-lived OIDC credentials,
+# then runs the live smoke test. No static AWS keys exist in this repository.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy or destroy
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+      expires_at:
+        description: ExpiresAt tag (UTC date the stack must be gone)
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-sandbox
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  STACK: cloud-event-gateway
+
+jobs:
+  aws:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: aws-sandbox # protected: requires owner approval
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: ceg-${{ github.run_id }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: pip install "boto3>=1.38"
+      - name: Package and deploy
+        if: inputs.action == 'deploy'
+        run: |
+          aws cloudformation package \
+            --template-file infra/template.yaml \
+            --s3-bucket "${{ vars.ARTIFACT_BUCKET }}" --s3-prefix "cloud-event-gateway/${{ github.sha }}" \
+            --output-template-file packaged.yaml
+          aws cloudformation deploy \
+            --template-file packaged.yaml --stack-name "$STACK" \
+            --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND \
+            --parameter-overrides PermissionsBoundaryArn="${{ vars.PERMISSIONS_BOUNDARY_ARN }}" \
+            --no-fail-on-empty-changeset \
+            --tags Project=cloud-event-gateway Environment=portfolio-sandbox Owner=vzuliani97 \
+                   ExpiresAt="${{ inputs.expires_at }}" RunId="${{ github.run_id }}"
+      - name: Live smoke test (submit, duplicate, conflict, unauthenticated, verify)
+        if: inputs.action == 'deploy'
+        run: |
+          python tools/live.py smoke --stack "$STACK" --region "$AWS_REGION" --out reports/smoke.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.action == 'deploy'
+        with: { name: smoke-report, path: reports/, retention-days: 30 }
+      - name: Destroy
+        if: inputs.action == 'destroy'
+        run: |
+          bucket=$(aws cloudformation describe-stacks --stack-name "$STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='BucketName'].OutputValue" --output text)
+          python3 tools/empty_bucket.py "$bucket"
+          aws cloudformation delete-stack --stack-name "$STACK"
+          aws cloudformation wait stack-delete-complete --stack-name "$STACK"
+          echo "Stack deleted. KMS key is pending deletion (7 days); check tools/inventory.py output."

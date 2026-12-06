@@ -1,0 +1,7 @@
+# Test and lint tooling. Runtime code uses only the Lambda-provided boto3.
+boto3>=1.38
+moto[s3,dynamodb,sqs,kms]>=5.1
+pytest>=8.3
+pytest-cov>=6.0
+ruff>=0.12
+cfn-lint>=1.30

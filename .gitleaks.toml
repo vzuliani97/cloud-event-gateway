@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials from AWS documentation examples, used only as SigV4 test vectors"
+paths = ['''contracts/sigv4-vectors\.json''', '''tools/gen_sigv4_vectors\.py''']
