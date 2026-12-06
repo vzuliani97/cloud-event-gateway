@@ -1,6 +1,6 @@
 {
   "schema": "evidence/v1",
-  "generated_utc": "2026-12-06T18:06:21Z",
+  "generated_utc": "2026-12-06T23:11:58Z",
   "note": "PASS requires recorded output. Local results are emulation, not cloud proof.",
   "evidence": [
     {
@@ -151,33 +151,33 @@
       "id": "E-010",
       "control_id": "A-01",
       "repository": "cloud-event-gateway",
-      "commit": "ce6ad93faf5750229a9793c7be4ed067cf014ba3",
-      "run_id": null,
-      "environment": "aws",
-      "timestamp_utc": null,
+      "commit": "78e5bd6347ad16f5019786a51c0dc7e66b973096",
+      "run_id": "47713603902",
+      "environment": "aws us-east-2, personal sandbox account",
+      "timestamp_utc": "2026-12-06T23:11:58Z",
       "command": "GitHub Actions deploy + tools/live.py smoke",
       "expected": "stack CREATE_COMPLETE; smoke checks PASS",
-      "observed": "not run",
-      "status": "NOT_RUN",
-      "artifact_path": null,
+      "observed": "stack created; 12/12 smoke checks PASS (403 unsigned, 202, 200 duplicate, 409 conflict, 400, 413, role separation 403s, VERIFIED end to end, 409 replay of final)",
+      "status": "PASS",
+      "artifact_path": "GitHub Actions artifact smoke-report (run 47713603902)",
       "sha256": null,
-      "limitations": "Blocked: AWS account and bootstrap not created yet."
+      "limitations": "Single smoke run. Three earlier deploy attempts failed and were fixed: SAM dependency cycle, SQS policy with two resources, CodeUri in Globals ignored by cloudformation package."
     },
     {
       "id": "E-011",
       "control_id": "A-08",
       "repository": "cloud-event-gateway",
-      "commit": "ce6ad93faf5750229a9793c7be4ed067cf014ba3",
-      "run_id": null,
-      "environment": "aws",
-      "timestamp_utc": null,
+      "commit": "78e5bd6347ad16f5019786a51c0dc7e66b973096",
+      "run_id": "47713603902",
+      "environment": "aws us-east-2, personal sandbox account",
+      "timestamp_utc": "2026-12-06T23:11:58Z",
       "command": "tools/live.py smoke (direct SQS/S3 access with producer role)",
       "expected": "AccessDenied",
-      "observed": "not run",
-      "status": "NOT_RUN",
+      "observed": "SQS SendMessage AccessDenied; S3 GetObject AccessDenied (producer role)",
+      "status": "PASS",
       "artifact_path": null,
       "sha256": null,
-      "limitations": "Blocked: AWS account."
+      "limitations": "Two direct-access probes only; KMS denial not probed separately."
     },
     {
       "id": "E-012",
@@ -199,17 +199,17 @@
       "id": "E-013",
       "control_id": "A-10",
       "repository": "cloud-event-gateway",
-      "commit": "ce6ad93faf5750229a9793c7be4ed067cf014ba3",
+      "commit": "9f01df302a5d63e8bac37d5031f802887d8cbf96",
       "run_id": null,
-      "environment": "aws",
-      "timestamp_utc": null,
-      "command": "tools/live.py bulk; k6 perf/load.js",
+      "environment": "aws us-east-2, personal sandbox account (client: AWS CloudShell)",
+      "timestamp_utc": "2026-12-06T23:11:58Z",
+      "command": "python3 tools/live.py bulk --region us-east-2 --count 100 --concurrency 4",
       "expected": "p50/p95/p99 for HTTP and end-to-end, separately",
-      "observed": "not run",
-      "status": "NOT_RUN",
+      "observed": "HTTP acceptance p50 64.3 ms, p95 97.5 ms, p99 272.9 ms; end to end p50 2.6 s, p95 23.6 s, p99 24.7 s (n=100)",
+      "status": "PASS",
       "artifact_path": null,
       "sha256": null,
-      "limitations": "Blocked: AWS account. No latency figures are claimed."
+      "limitations": "One run, one client, includes cold starts. End-to-end tail is dominated by the worker cap (MaximumConcurrency 2) draining a 100-document burst. k6 script not run yet."
     },
     {
       "id": "E-014",
@@ -226,6 +226,22 @@
       "artifact_path": null,
       "sha256": null,
       "limitations": "Blocked: AWS account."
+    },
+    {
+      "id": "E-015",
+      "control_id": "A-03",
+      "repository": "cloud-event-gateway",
+      "commit": "9f01df302a5d63e8bac37d5031f802887d8cbf96",
+      "run_id": null,
+      "environment": "aws us-east-2, personal sandbox account (client: AWS CloudShell)",
+      "timestamp_utc": "2026-12-06T23:11:58Z",
+      "command": "python3 tools/live.py bulk --region us-east-2 --count 100 --concurrency 4",
+      "expected": "100 unique documents each submitted twice: all accepted, 100 VERIFIED, 0 server errors",
+      "observed": "200 accepted responses (103 x 202, 97 x 200 duplicate), 0 x 5xx, 100 VERIFIED",
+      "status": "PASS",
+      "artifact_path": null,
+      "sha256": null,
+      "limitations": "3 duplicates answered 202 because they arrived while the first copy was still PENDING_UPLOAD (the documented repair path), not a second effect. An earlier run at concurrency 8 left 3 documents unaccepted; its status codes were not captured (tool fixed in 9f01df3)."
     }
   ]
 }
