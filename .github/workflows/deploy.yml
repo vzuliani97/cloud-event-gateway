@@ -13,10 +13,14 @@ on:
       expires_at:
         description: ExpiresAt tag (UTC date the stack must be gone)
         required: true
+      release_tag:
+        description: Release whose attested Lambda package is deployed (for example v0.2.0)
+        required: false
 
 permissions:
   contents: read
   id-token: write
+  attestations: read
 
 concurrency:
   group: aws-sandbox
@@ -42,11 +46,24 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
       - run: pip install "boto3>=1.38"
+      - name: Fetch and verify the attested Lambda package
+        if: inputs.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          test -n "$TAG" || { echo "::error::release_tag is required to deploy"; exit 1; }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern ceg-lambda.zip --dir dist
+          gh attestation verify dist/ceg-lambda.zip --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          # Deploy exactly the verified bytes: point both functions at the zip.
+          sed 's|CodeUri: ../src|CodeUri: ../dist/ceg-lambda.zip|' infra/template.yaml > infra/template.release.yaml
+          grep -c "ceg-lambda.zip" infra/template.release.yaml
       - name: Package and deploy
         if: inputs.action == 'deploy'
         run: |
           aws cloudformation package \
-            --template-file infra/template.yaml \
+            --template-file infra/template.release.yaml \
             --s3-bucket "${{ vars.ARTIFACT_BUCKET }}" --s3-prefix "cloud-event-gateway/${{ github.sha }}" \
             --output-template-file packaged.yaml
           aws cloudformation deploy \
@@ -55,7 +72,7 @@ jobs:
             --parameter-overrides PermissionsBoundaryArn="${{ vars.PERMISSIONS_BOUNDARY_ARN }}" \
             --no-fail-on-empty-changeset \
             --tags Project=cloud-event-gateway Environment=portfolio-sandbox Owner=vzuliani97 \
-                   ExpiresAt="${{ inputs.expires_at }}" RunId="${{ github.run_id }}"
+                   ExpiresAt="${{ inputs.expires_at }}" RunId="${{ github.run_id }}" Release="${{ inputs.release_tag }}"
       - name: Live smoke test (submit, duplicate, conflict, unauthenticated, verify)
         if: inputs.action == 'deploy'
         run: |

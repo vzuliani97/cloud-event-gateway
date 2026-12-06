@@ -19,3 +19,10 @@ deletes the stack and waits. Afterwards:
 - KMS key: pending deletion for 7 days (USD 1/month prorated until then).
 - Check nothing is left: `aws resourcegroupstaggingapi get-resources --region <AWS_REGION> --tag-filters Key=Project,Values=cloud-event-gateway`.
 - Billing data lags. Record cost as "pending" until Cost Explorer shows the day.
+
+## Supply chain
+Deploys only use a released package. Pushing a tag `vX.Y.Z` runs `release.yml`: it builds the Lambda zip
+reproducibly (built twice, digests must match), generates a CycloneDX SBOM, signs build provenance with GitHub
+artifact attestations, and proves in the same job that a tampered zip and a wrong signer workflow fail
+verification. `deploy.yml` downloads the zip of the requested `release_tag`, runs
+`gh attestation verify --signer-workflow .../release.yml`, and deploys exactly those bytes.
