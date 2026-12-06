@@ -46,8 +46,10 @@ Globals:
         BUCKET_NAME: !Ref DocumentBucket
         KMS_KEY_ARN: !GetAtt Key.Arn
         QUEUE_URL: !Ref WorkQueue
-        PRODUCER_PRINCIPALS: !GetAtt ProducerRole.Arn
-        OPERATOR_PRINCIPALS: !GetAtt OperatorRole.Arn
+        # Built from the fixed role names, not !GetAtt: the roles reference the API, the API
+        # references the function, and a GetAtt here would close a dependency cycle.
+        PRODUCER_PRINCIPALS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-producer"
+        OPERATOR_PRINCIPALS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-operator"
         METRICS_NAMESPACE: CloudEventGateway
         SERVICE_NAME: !Ref AWS::StackName
 
@@ -379,6 +381,7 @@ Resources:
   ProducerRole:
     Type: AWS::IAM::Role
     Properties:
+      RoleName: !Sub "${AWS::StackName}-producer"
       Description: Trusted producer. May submit documents and read its own status.
       MaxSessionDuration: 3600
       PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
@@ -402,6 +405,7 @@ Resources:
   OperatorRole:
     Type: AWS::IAM::Role
     Properties:
+      RoleName: !Sub "${AWS::StackName}-operator"
       Description: Operator. May only trigger audited replays.
       MaxSessionDuration: 3600
       PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]

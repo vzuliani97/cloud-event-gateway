@@ -51,7 +51,7 @@ jobs:
             --output-template-file packaged.yaml
           aws cloudformation deploy \
             --template-file packaged.yaml --stack-name "$STACK" \
-            --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND \
+            --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND \
             --parameter-overrides PermissionsBoundaryArn="${{ vars.PERMISSIONS_BOUNDARY_ARN }}" \
             --no-fail-on-empty-changeset \
             --tags Project=cloud-event-gateway Environment=portfolio-sandbox Owner=vzuliani97 \

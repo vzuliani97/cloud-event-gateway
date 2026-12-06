@@ -54,8 +54,10 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - run: pip install "cfn-lint>=1.30" "checkov>=3.2"
-      - run: cfn-lint infra/template.yaml
+      - run: pip install "cfn-lint>=1.30" "checkov>=3.2" "aws-sam-translator>=1.90"
+      - run: cfn-lint infra/template.yaml bootstrap/portfolio-bootstrap.yaml
+      - name: No dependency cycles after the SAM transform
+        run: python tools/check_cycles.py infra/template.yaml
       - name: Checkov (skips are documented inline in the template)
         run: checkov -f infra/template.yaml --framework cloudformation --compact --quiet
 
