@@ -214,17 +214,23 @@ def bulk(args: argparse.Namespace) -> int:
 
     http_ms: list[float] = []
     codes: dict[int, int] = {}
+    accepted: set[str] = set()
 
     def submit(body: bytes) -> None:
         t0 = time.perf_counter()
         code, _ = call("POST", f"{api}/documents", producer, region, body)
         http_ms.append((time.perf_counter() - t0) * 1000)
         codes[code] = codes.get(code, 0) + 1
+        if code in (200, 202):
+            accepted.add(json.loads(body)["document_id"])
 
     with cf.ThreadPoolExecutor(max_workers=args.concurrency) as pool:
         list(pool.map(submit, bodies))
 
-    finals = [wait_terminal(api, producer, region, d["document_id"], timeout=180) for d in docs]
+    # Only documents the API accepted at least once can reach a terminal state.
+    waiting = [d["document_id"] for d in docs if d["document_id"] in accepted]
+    with cf.ThreadPoolExecutor(max_workers=8) as pool:
+        finals = list(pool.map(lambda i: wait_terminal(api, producer, region, i, timeout=120), waiting))
     statuses: dict[str, int] = {}
     e2e = []
     for f in finals:
@@ -232,7 +238,10 @@ def bulk(args: argparse.Namespace) -> int:
         if "finalized_at_ms" in f and "created_at_ms" in f:
             e2e.append(f["finalized_at_ms"] - f["created_at_ms"])
     r = Report("bulk")
-    r.check("A-03", "every unique document reached one terminal state", {"VERIFIED": args.count}, statuses)
+    r.check("A-03", "documents never accepted (both attempts failed)", 0, args.count - len(accepted))
+    r.check(
+        "A-03", "every accepted document reached one terminal state", {"VERIFIED": len(accepted)}, statuses
+    )
     r.check("A-03", "server errors", 0, sum(v for k, v in codes.items() if k >= 500))
     r.check("A-03", "accepted + duplicate responses", 2 * args.count, codes.get(202, 0) + codes.get(200, 0))
     measurements = {
