@@ -225,25 +225,46 @@ Resources:
           DeadLetterConfig:
             Arn: !GetAtt DeliveryDLQ.Arn
 
-  QueuePolicy:
+  WorkQueuePolicy:
     Type: AWS::SQS::QueuePolicy
     Properties:
-      Queues: [!Ref WorkQueue, !Ref DeliveryDLQ]
+      Queues: [!Ref WorkQueue]
       PolicyDocument:
         Version: "2012-10-17"
-        Statement:
+        Statement: # SQS requires exactly one resource per statement
           - Sid: OnlyThisRuleMaySend
             Effect: Allow
             Principal: { Service: events.amazonaws.com }
             Action: sqs:SendMessage
-            Resource: [!GetAtt WorkQueue.Arn, !GetAtt DeliveryDLQ.Arn]
+            Resource: !GetAtt WorkQueue.Arn
             Condition:
               ArnEquals: { aws:SourceArn: !GetAtt ObjectCreatedRule.Arn }
           - Sid: DenyNonTLS
             Effect: Deny
             Principal: "*"
             Action: sqs:*
-            Resource: [!GetAtt WorkQueue.Arn, !GetAtt DeliveryDLQ.Arn]
+            Resource: !GetAtt WorkQueue.Arn
+            Condition: { Bool: { aws:SecureTransport: "false" } }
+
+  DeliveryDLQPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref DeliveryDLQ]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement: # SQS requires exactly one resource per statement
+          - Sid: OnlyThisRuleMaySend
+            Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt DeliveryDLQ.Arn
+            Condition:
+              ArnEquals: { aws:SourceArn: !GetAtt ObjectCreatedRule.Arn }
+          - Sid: DenyNonTLS
+            Effect: Deny
+            Principal: "*"
+            Action: sqs:*
+            Resource: !GetAtt DeliveryDLQ.Arn
             Condition: { Bool: { aws:SecureTransport: "false" } }
 
   # ---------------------------------------------------------------- API
