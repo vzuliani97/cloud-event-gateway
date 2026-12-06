@@ -16,12 +16,16 @@ deliveries never produce a second outcome. This service provides those guarantee
 | CloudFormation (cfn-lint, Checkov) | Done: 0 failed checks, every skip justified inline |
 | AWS deployment and live smoke test | Done in us-east-2: 12/12 checks PASS |
 | 100 documents × 2 submissions on AWS | Done: 100 VERIFIED, 0 server errors, HTTP p95 97.5 ms, end-to-end p95 23.6 s (one run) |
-| Game day, k6 run, teardown record | Not run yet |
+| Game day on AWS | Done: worker alarm at 98 s, DLQ alarm at 701 s, 20/20 documents VERIFIED after redrive, no duplicate effects ([record](docs/game-day-2026-12-06.md)) |
+| Teardown | Done: stack deleted, residual inventory checked |
+| k6 load run | Not run yet |
 
 `evidence/index.json` lists each claim with its command, result and limitations. Nothing marked NOT_RUN is
 claimed anywhere else.
 
 ## Architecture
+
+![Architecture](docs/img/architecture.png)
 
 ```mermaid
 flowchart TD

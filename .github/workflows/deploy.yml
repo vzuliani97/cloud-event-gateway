@@ -71,4 +71,4 @@ jobs:
           python3 tools/empty_bucket.py "$bucket"
           aws cloudformation delete-stack --stack-name "$STACK"
           aws cloudformation wait stack-delete-complete --stack-name "$STACK"
-          echo "Stack deleted. KMS key is pending deletion (7 days); check tools/inventory.py output."
+          echo "Stack deleted. KMS key is pending deletion (7 days); check docs/runbooks/deploy-and-teardown.md for the residual inventory."

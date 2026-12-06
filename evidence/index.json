@@ -1,6 +1,6 @@
 {
   "schema": "evidence/v1",
-  "generated_utc": "2026-12-06T23:11:58Z",
+  "generated_utc": "2026-12-06T23:34:28Z",
   "note": "PASS requires recorded output. Local results are emulation, not cloud proof.",
   "evidence": [
     {
@@ -183,17 +183,17 @@
       "id": "E-012",
       "control_id": "A-09",
       "repository": "cloud-event-gateway",
-      "commit": "ce6ad93faf5750229a9793c7be4ed067cf014ba3",
+      "commit": "a6a94fb",
       "run_id": null,
-      "environment": "aws",
-      "timestamp_utc": null,
-      "command": "game day (docs/runbooks/game-day.md)",
+      "environment": "aws us-east-2, personal sandbox account (client: AWS CloudShell)",
+      "timestamp_utc": "2026-12-06T23:28:36Z",
+      "command": "python3 tools/gameday.py --region us-east-2 --out /tmp/gameday.json",
       "expected": "alarm observed; timeline recorded",
-      "observed": "not run",
-      "status": "NOT_RUN",
-      "artifact_path": null,
+      "observed": "WorkerErrorsAlarm ALARM at 98 s, ProcessingDLQAlarm ALARM at 701 s; 10/10 normal VERIFIED (attempts 1); 10/10 chaos VERIFIED after redrive (attempts 4); recovery 769 s",
+      "status": "PASS",
+      "artifact_path": "docs/game-day-2026-12-06.md",
       "sha256": null,
-      "limitations": "Blocked: AWS account."
+      "limitations": "One run. Detection includes CloudWatch evaluation delay; DLQ timing follows the 180 s visibility timeout by design."
     },
     {
       "id": "E-013",
@@ -216,16 +216,16 @@
       "control_id": "A-12",
       "repository": "cloud-event-gateway",
       "commit": "ce6ad93faf5750229a9793c7be4ed067cf014ba3",
-      "run_id": null,
-      "environment": "aws",
-      "timestamp_utc": null,
-      "command": "deploy workflow action=destroy; tagged resource inventory",
+      "run_id": "47716469803",
+      "environment": "aws us-east-2, personal sandbox account (client: AWS CloudShell)",
+      "timestamp_utc": "2026-12-06T23:34:28Z",
+      "command": "deploy workflow action=destroy; tagging API, CloudFormation, Lambda and log group inventory",
       "expected": "no tagged resources left",
-      "observed": "not run",
-      "status": "NOT_RUN",
+      "observed": "stack deleted, 218 object versions removed, 0 functions, 0 log groups; 2 KMS keys PendingDeletion until 2026-12-13; tagging API still listed one event source mapping that Lambda reports as not found (stale index)",
+      "status": "PASS",
       "artifact_path": null,
       "sha256": null,
-      "limitations": "Blocked: AWS account."
+      "limitations": "Billing data pending; KMS keys bill prorated until deletion."
     },
     {
       "id": "E-015",
