@@ -24,3 +24,13 @@ def test_every_role_carries_the_optional_boundary():
     for name, res in _resources().items():
         if res["Type"] == "AWS::IAM::Role":
             assert "PermissionsBoundary" in res["Properties"], name
+
+
+def test_code_uri_is_set_on_each_function():
+    # Found by the third real deploy: `aws cloudformation package` does not read
+    # Globals, so a Globals CodeUri shipped the template instead of the code.
+    template, _ = decode(str(TEMPLATE))
+    assert "CodeUri" not in template.get("Globals", {}).get("Function", {})
+    for name, res in template["Resources"].items():
+        if res["Type"] == "AWS::Serverless::Function":
+            assert res["Properties"].get("CodeUri") == "../src", name

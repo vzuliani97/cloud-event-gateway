@@ -36,7 +36,6 @@ Globals:
   Function:
     Runtime: python3.13
     Architectures: [arm64]
-    CodeUri: ../src
     MemorySize: 256
     KmsKeyArn: !GetAtt Key.Arn
     PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
@@ -307,6 +306,7 @@ Resources:
             comment: New accounts may have a low concurrency quota; API throttling bounds load instead.
     Properties:
       Handler: gateway.api.handler
+      CodeUri: ../src # per function: `aws cloudformation package` ignores Globals
       Timeout: 10
       LoggingConfig: { LogGroup: !Ref ApiLogs }
       Policies:
@@ -361,6 +361,7 @@ Resources:
             comment: Concurrency is bounded by the event source ScalingConfig (MaximumConcurrency 2).
     Properties:
       Handler: gateway.worker.handler
+      CodeUri: ../src # per function: `aws cloudformation package` ignores Globals
       Timeout: 30
       LoggingConfig: { LogGroup: !Ref WorkerLogs }
       Environment:
