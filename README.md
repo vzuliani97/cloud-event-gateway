@@ -1,0 +1,101 @@
+# Cloud Event Gateway
+
+Secure asynchronous document ingestion on AWS: a personal portfolio project, built and run in my own sandbox
+account with synthetic invoices. It is not deployed for any employer or customer.
+
+A billing system hands off documents (here, synthetic invoices modeled on the Yamesi project) and needs three
+guarantees: only known producers can submit, a stored document is exactly what was sent, and retries or duplicate
+deliveries never produce a second outcome. This service provides those guarantees and shows how they are tested.
+
+## Status
+
+| Area | State |
+|---|---|
+| Code, unit/contract/negative tests (moto) | Done: 41 tests, 91% coverage |
+| Java SigV4 client vs botocore vectors | Done: 6 JUnit tests |
+| CloudFormation (cfn-lint, Checkov) | Done: 0 failed checks, every skip justified inline |
+| AWS deployment, live smoke, load, game day | **Not run yet**: needs the sandbox account |
+
+`evidence/index.json` lists each claim with its command, result and limitations. Nothing marked NOT_RUN is
+claimed anywhere else.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  J[Java 21 client / synthetic invoice] -->|SigV4| A[HTTP API, IAM auth]
+  A --> L[API Lambda]
+  L -->|conditional create| DB[(DynamoDB state, CMK)]
+  L -->|If-None-Match, content-addressed key| S[(S3, SSE-KMS, versioned)]
+  S --> EB[EventBridge rule: incoming/ only]
+  EB --> Q[SQS, CMK]
+  Q --> W[Worker Lambda, partial batch failures]
+  W -->|versioned conditional transition| DB
+  Q --> DLQ[Processing DLQ + alarm]
+  EB --> EDLQ[Delivery DLQ + alarm]
+  W --> CW[Structured logs, EMF metrics, alarms]
+```
+
+State machine: `PENDING_UPLOAD → QUEUED → PROCESSING → VERIFIED | REJECTED`, with `RETRYABLE_FAILURE` for
+infrastructure errors. REJECTED is a business outcome (for example, a tampered object), never a retry loop.
+
+## Design decisions
+
+- [ADR 0001](docs/adr/0001-idempotency-with-conditional-state.md): idempotency through conditional state
+  transitions. Delivery is at-least-once; effects are idempotent. There is no exactly-once claim.
+- [ADR 0002](docs/adr/0002-no-atomic-s3-dynamodb.md): no atomic S3 + DynamoDB write. Each crash point is
+  recoverable and tested.
+- [ADR 0003](docs/adr/0003-iam-sigv4-and-oidc.md): IAM/SigV4 for callers, OIDC for CI, no static keys.
+- [Threat model](docs/threat-model.md): STRIDE register, with every control linked to a test.
+
+## API
+
+| Route | Who | Result |
+|---|---|---|
+| `POST /documents` | producer role | 202 accepted · 200 duplicate (same content) · 409 same ID, other content · 400 contract error · 413 > 64 KiB |
+| `GET /documents/{id}` | producer role | own documents only; others look like 404 |
+| `POST /ops/documents/{owner}/{id}/replay` | operator role | audited re-enqueue of a non-final document; 409 if final |
+
+Documents use integer minor units (no floats), declare a SHA-256 over a canonical JSON form (sorted keys, no
+whitespace) and are re-verified by the worker against the digest stored at acceptance.
+
+## Run locally
+
+```bash
+pip install -r requirements-dev.txt
+make check            # ruff, pytest (moto), vector drift check, cfn-lint, Checkov
+make java             # JUnit; needs Maven Central
+python tools/fixtures.py --count 3
+```
+
+## Deploy (sandbox only)
+
+1. Deploy `bootstrap/portfolio-bootstrap.yaml` once from the console. It creates the GitHub OIDC role (pinned to
+   owner ID, repository and the protected `aws-sandbox` environment), a permissions boundary (one region, no
+   billing or org access, no NAT, CloudHSM or large instances), an encrypted state/artifact bucket and a budget
+   with alerts at USD 5, 10 and 15.
+2. Set the environment variables listed in the bootstrap outputs.
+3. Run the `deploy` workflow. It deploys with mandatory tags (`Project`, `Environment`, `Owner`, `ExpiresAt`,
+   `RunId`) and runs the live smoke test. Tear down with `action=destroy` the same day.
+
+See [deploy and teardown](docs/runbooks/deploy-and-teardown.md), [DLQ runbook](docs/runbooks/dlq.md) and the
+[game day](docs/runbooks/game-day.md).
+
+## Cost
+
+Planned gross spend for one deploy-test-destroy session is under USD 3, before credits. Lambda, SQS, DynamoDB
+on-demand and EventBridge stay within free usage at this volume. The paid items are the KMS key (USD 1/month,
+prorated, 7-day deletion window), a few EMF custom metrics while the stack runs, and CloudWatch Logs. Budgets alert
+but do not stop spending, and billing data lags; real cost is recorded only once Cost Explorer shows it.
+
+## Limits
+
+- Single region, single account, synthetic data. No PCI DSS scope, no cardholder data, no compliance claim.
+- One CMK for every store (budget). No CloudTrail data events.
+- The checksum proves integrity against the stored digest. It does not authenticate the producer; IAM does.
+- API throttling bounds cost, not a determined caller with valid credentials.
+
+## Credits
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Implementation was AI-assisted (Claude). The author reviews
+the changes and runs the live verification; `evidence/index.json` shows what has actually been run.
