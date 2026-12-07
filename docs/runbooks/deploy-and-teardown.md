@@ -21,7 +21,7 @@ deletes the stack and waits. Afterwards:
 - Billing data lags. Record cost as "pending" until Cost Explorer shows the day.
 
 ## Supply chain
-Deploys only use a released package. Pushing a tag `vX.Y.Z` runs `release.yml`: it builds the Lambda zip
+Deploys only use a released package. Running `release.yml` with a version `vX.Y.Z` (it creates the tag on that commit): it builds the Lambda zip
 reproducibly (built twice, digests must match), generates a CycloneDX SBOM, signs build provenance with GitHub
 artifact attestations, and proves in the same job that a tampered zip and a wrong signer workflow fail
 verification. `deploy.yml` downloads the zip of the requested `release_tag`, runs

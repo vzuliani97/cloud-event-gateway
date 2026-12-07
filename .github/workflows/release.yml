@@ -1,11 +1,14 @@
 name: release
 
-# Builds the Lambda package reproducibly, generates an SBOM and signs build
+# Run manually with a version. Builds the Lambda package reproducibly, generates an SBOM and signs build
 # provenance with GitHub artifact attestations (Sigstore, keyless). The deploy
 # workflow refuses any package whose attestation does not verify.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to create, for example v0.1.0
+        required: true
 
 permissions:
   contents: read
@@ -62,10 +65,12 @@ jobs:
             echo "- tampered package: rejected"
             echo "- wrong signer workflow: rejected"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Publish release assets
+      - name: Publish release assets (creates the tag on this exact commit)
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/ceg-lambda.zip dist/ceg-lambda.zip.sha256 dist/sbom.cdx.json \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag \
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like v1.2.3"; exit 1; }
+          gh release create "$VERSION" dist/ceg-lambda.zip dist/ceg-lambda.zip.sha256 dist/sbom.cdx.json \
+            --repo "$GITHUB_REPOSITORY" --title "$VERSION" --target "$GITHUB_SHA" \
             --notes "Lambda package built by release.yml with SBOM and signed provenance. Verify: gh attestation verify ceg-lambda.zip --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml"
