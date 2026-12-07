@@ -1,5 +1,11 @@
 # Cloud Event Gateway
 
+[![ci](https://github.com/vzuliani97/cloud-event-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vzuliani97/cloud-event-gateway/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/vzuliani97/cloud-event-gateway/badge)](https://scorecard.dev/viewer/?uri=github.com/vzuliani97/cloud-event-gateway)
+[![release](https://img.shields.io/github/v/release/vzuliani97/cloud-event-gateway?label=release)](https://github.com/vzuliani97/cloud-event-gateway/releases)
+[![provenance](https://img.shields.io/badge/provenance-GitHub%20attestations-2ea44f)](docs/runbooks/deploy-and-teardown.md#supply-chain)
+[![game day](https://img.shields.io/badge/game%20day-PASS-2ea44f)](docs/game-day-2026-12-06.md)
+
 Secure asynchronous document ingestion on AWS: a personal portfolio project, built and run in my own sandbox
 account with synthetic invoices. It is not deployed for any employer or customer.
 
@@ -11,13 +17,15 @@ deliveries never produce a second outcome. This service provides those guarantee
 
 | Area | State |
 |---|---|
-| Code, unit/contract/negative/template tests (moto) | Done: 44 tests |
+| Code, unit/contract/negative/template/fuzz tests (moto, Hypothesis) | Done: 53 tests |
 | Java SigV4 client vs botocore vectors | Done: 6 JUnit tests |
 | CloudFormation (cfn-lint, Checkov) | Done: 0 failed checks, every skip justified inline |
 | AWS deployment and live smoke test | Done in us-east-2: 12/12 checks PASS |
 | 100 documents × 2 submissions on AWS | Done: 100 VERIFIED, 0 server errors, HTTP p95 97.5 ms, end-to-end p95 23.6 s (one run) |
 | Game day on AWS | Done: worker alarm at 98 s, DLQ alarm at 701 s, 20/20 documents VERIFIED after redrive, no duplicate effects ([record](docs/game-day-2026-12-06.md)) |
 | Teardown | Done: stack deleted, residual inventory checked |
+| Supply chain | Reproducible Lambda zip (same digest on the runner and locally), CycloneDX SBOM, signed provenance; deploy refuses unverified packages; tampered and wrong-signer packages rejected in CI |
+| Fuzzing | Hypothesis found that deeply nested JSON crashed the parser (HTTP 500); fixed, now a 400 with regression tests |
 | k6 load run | Not run yet |
 
 `evidence/index.json` lists each claim with its command, result and limitations. Nothing marked NOT_RUN is
@@ -68,7 +76,7 @@ whitespace) and are re-verified by the worker against the digest stored at accep
 ## Run locally
 
 ```bash
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements/dev.txt
 make check            # ruff, pytest (moto), vector drift check, cfn-lint, Checkov
 make java             # JUnit; needs Maven Central
 python tools/fixtures.py --count 3

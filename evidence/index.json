@@ -1,6 +1,6 @@
 {
   "schema": "evidence/v1",
-  "generated_utc": "2026-12-06T23:34:28Z",
+  "generated_utc": "2026-12-07T00:08:11Z",
   "note": "PASS requires recorded output. Local results are emulation, not cloud proof.",
   "evidence": [
     {
@@ -242,6 +242,54 @@
       "artifact_path": null,
       "sha256": null,
       "limitations": "3 duplicates answered 202 because they arrived while the first copy was still PENDING_UPLOAD (the documented repair path), not a second effect. An earlier run at concurrency 8 left 3 documents unaccepted; its status codes were not captured (tool fixed in 9f01df3)."
+    },
+    {
+      "id": "E-016",
+      "control_id": "B-03",
+      "repository": "cloud-event-gateway",
+      "commit": "bc96ebe",
+      "run_id": "47719655259",
+      "environment": "GitHub Actions (release.yml) and local rebuild",
+      "timestamp_utc": "2026-12-07T00:08:11Z",
+      "command": "release.yml version=v0.1.1; python tools/package.py (local)",
+      "expected": "same zip digest on runner and locally; SBOM; provenance attestation verifies with the release.yml signer",
+      "observed": "sha256 b342f1a8\u20263c0b on both; CycloneDX SBOM attached; gh attestation verify succeeded",
+      "status": "PASS",
+      "artifact_path": "GitHub release v0.1.1",
+      "sha256": "b342f1a8e971a9d14bfc3f72d4b77cce64f46c215645fdf7454d4fc9e9ff3c0b",
+      "limitations": "v0.1.0 was only reproducible on the runner (deflate depends on zlib); fixed by storing entries uncompressed. Local attestation verify could not initialise Sigstore behind the session proxy; verification ran in CI."
+    },
+    {
+      "id": "E-017",
+      "control_id": "B-04",
+      "repository": "cloud-event-gateway",
+      "commit": "bc96ebe",
+      "run_id": "47719655259",
+      "environment": "GitHub Actions (release.yml)",
+      "timestamp_utc": "2026-12-07T00:08:11Z",
+      "command": "gh attestation verify on a tampered zip and with --signer-workflow ci.yml",
+      "expected": "both rejected",
+      "observed": "both rejected (job fails otherwise)",
+      "status": "PASS",
+      "artifact_path": null,
+      "sha256": null,
+      "limitations": "Deploy-time verification is wired in deploy.yml but no attested release has been deployed to AWS yet."
+    },
+    {
+      "id": "E-018",
+      "control_id": "G-03",
+      "repository": "cloud-event-gateway",
+      "commit": null,
+      "run_id": null,
+      "environment": "local (Hypothesis)",
+      "timestamp_utc": "2026-12-07T00:08:11Z",
+      "command": "pytest tests/test_fuzz.py",
+      "expected": "parser returns a Document or ValidationError for any input",
+      "observed": "30,000 nested brackets raised RecursionError (API would return 500); fixed to a 400 with regression tests",
+      "status": "PASS",
+      "artifact_path": "tests/test_fuzz.py",
+      "sha256": null,
+      "limitations": "Found by a targeted probe written while adding the fuzz tests; the random generators alone had not hit it."
     }
   ]
 }

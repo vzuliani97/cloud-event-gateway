@@ -22,7 +22,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - run: pip install -r requirements-dev.txt
+      - run: pip install --require-hashes -r requirements/dev.txt
       - run: ruff check . && ruff format --check .
       - name: Unit, contract and negative tests
         run: pytest -q --junitxml=reports/pytest.xml --cov=src/gateway --cov-report=xml:reports/coverage.xml --cov-fail-under=85
@@ -54,7 +54,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - run: pip install "cfn-lint>=1.30" "checkov>=3.2" "aws-sam-translator>=1.90"
+      - run: pip install --require-hashes -r requirements/iac.txt
       - run: cfn-lint infra/template.yaml bootstrap/portfolio-bootstrap.yaml
       - name: No dependency cycles after the SAM transform
         run: python tools/check_cycles.py infra/template.yaml

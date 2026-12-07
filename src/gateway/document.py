@@ -138,4 +138,8 @@ def parse(raw: bytes) -> Document:
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValidationError("malformed_json", "body is not valid UTF-8 JSON") from exc
+    except RecursionError as exc:
+        # Found by fuzzing: 64 KiB of nested brackets exhausts the parser's recursion
+        # limit. Without this the API answered 500 and paged on a client error.
+        raise ValidationError("malformed_json", "JSON nesting is too deep") from exc
     return validate(doc)

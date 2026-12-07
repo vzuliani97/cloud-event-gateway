@@ -45,7 +45,7 @@ jobs:
           role-session-name: ceg-${{ github.run_id }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - run: pip install "boto3>=1.38"
+      - run: pip install --require-hashes -r requirements/deploy.txt
       - name: Fetch and verify the attested Lambda package
         if: inputs.action == 'deploy'
         env:

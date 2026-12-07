@@ -142,3 +142,8 @@ def test_internal_errors_are_not_leaked(aws, make_doc, monkeypatch):
     resp = submit(make_doc())
     assert resp["statusCode"] == 500
     assert "secret" not in resp["body"]
+
+
+def test_deeply_nested_body_returns_400(aws):
+    resp = api.handler(http("POST /documents", session_arn(PRODUCER), "[" * 30000 + "]" * 30000))
+    assert resp["statusCode"] == 400
