@@ -40,9 +40,10 @@ jobs:
         with: { persist-credentials: false }
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }} # a secret so the log masks the account ID
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: ceg-${{ github.run_id }}
+          mask-aws-account-id: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
       - run: pip install --require-hashes -r requirements/deploy.txt

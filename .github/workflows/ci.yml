@@ -28,6 +28,8 @@ jobs:
         run: pytest -q --junitxml=reports/pytest.xml --cov=src/gateway --cov-report=xml:reports/coverage.xml --cov-fail-under=85
       - name: Vectors are reproducible from botocore
         run: python tools/gen_sigv4_vectors.py | diff - contracts/sigv4-vectors.json
+      - name: k6 SigV4 signer matches the same vectors
+        run: node load/sigv4.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: python-reports, path: reports/, retention-days: 14 }
