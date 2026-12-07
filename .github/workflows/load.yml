@@ -1,0 +1,105 @@
+name: load
+
+# Manual only. Bounded k6 run against the deployed sandbox stack: SigV4-signed submits at a fixed rate,
+# then every document read back for its server-side end-to-end time. HTTP and async latency are
+# reported separately. Needs the stack from deploy.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      rate:
+        description: Submits per second (kept small; this is not a capacity test)
+        default: "5"
+      duration_s:
+        description: Seconds of submits
+        default: "60"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-sandbox
+  cancel-in-progress: false
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: aws-sandbox
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      STACK: cloud-event-gateway
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }} # a secret so the log masks the account ID
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: ceg-load-${{ github.run_id }}
+          mask-aws-account-id: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - name: Install k6 from Grafana's signed apt repository
+        run: |
+          curl -fsSL https://dl.k6.io/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/k6-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" \
+            | sudo tee /etc/apt/sources.list.d/k6.list > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq k6
+          k6 version
+      - name: Signer matches botocore (same vectors as the Java client)
+        run: node load/sigv4.test.mjs
+      - name: Synthetic documents and the producer's short-lived credentials
+        env:
+          RATE: ${{ inputs.rate }}
+          DURATION_S: ${{ inputs.duration_s }}
+        run: |
+          test "$RATE" -le 20 && test "$DURATION_S" -le 300 || { echo "::error::keep the run bounded"; exit 1; }
+          python tools/fixtures.py --count $((RATE * DURATION_S)) --prefix "k6-${GITHUB_RUN_ID}" \
+            --seed "$GITHUB_RUN_ID" > load/docs.json
+          outputs() { aws cloudformation describe-stacks --stack-name "$STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          echo "API_URL=$(outputs ApiUrl)" >> "$GITHUB_ENV"
+          read -r ak sk st < <(aws sts assume-role --role-arn "$(outputs ProducerRoleArn)" \
+            --role-session-name "k6-${GITHUB_RUN_ID}" --duration-seconds 3600 \
+            --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+          echo "::add-mask::$sk"; echo "::add-mask::$st"
+          { echo "K6_AK=$ak"; echo "K6_SK=$sk"; echo "K6_ST=$st"; } >> "$GITHUB_ENV"
+      - name: k6 run
+        env:
+          RATE: ${{ inputs.rate }}
+          DURATION_S: ${{ inputs.duration_s }}
+        run: |
+          mkdir -p reports
+          k6 run --quiet -e API_URL="$API_URL" -e AWS_REGION="$AWS_REGION" -e RATE="$RATE" -e DURATION_S="$DURATION_S" \
+            -e AWS_ACCESS_KEY_ID="$K6_AK" -e AWS_SECRET_ACCESS_KEY="$K6_SK" -e AWS_SESSION_TOKEN="$K6_ST" \
+            load/gateway.js
+      - name: Summary
+        if: always()
+        env:
+          RATE: ${{ inputs.rate }}
+          DURATION_S: ${{ inputs.duration_s }}
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, os
+          try:
+              m = json.load(open("reports/k6-summary.json"))["metrics"]
+          except FileNotFoundError:
+              raise SystemExit("no k6 summary")
+          def t(name):
+              v = m.get(name, {}).get("values", {})
+              return ", ".join(f"{k} {v[k]:.0f} ms" for k in ("med", "p(95)", "p(99)", "max") if k in v) + f" (n={v.get('count', 0):.0f})"
+          def c(name):
+              return m.get(name, {}).get("values", {}).get("count", 0)
+          print(f"### k6: {os.environ['RATE']} submits/s for {os.environ['DURATION_S']} s, SigV4 producer role")
+          print(f"- HTTP submit latency (client side): {t('submit_ms')}")
+          print(f"- async end to end (server timestamps, accepted → verified): {t('e2e_ms')}")
+          print(f"- submits accepted: {m['submit_ok']['values']['rate'] * 100:.2f}%")
+          print(f"- documents verified: {c('documents_verified'):.0f}; not terminal after 90 s: {c('documents_not_terminal'):.0f}")
+          print(f"- dropped iterations (arrival rate not met): {c('dropped_iterations'):.0f}")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: k6-report, path: reports/, retention-days: 30 }
