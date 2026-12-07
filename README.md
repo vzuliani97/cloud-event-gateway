@@ -23,10 +23,11 @@ deliveries never produce a second outcome. This service provides those guarantee
 | AWS deployment and live smoke test | Done in us-east-2: 12/12 checks PASS |
 | 100 documents × 2 submissions on AWS | Done: 100 VERIFIED, 0 server errors, HTTP p95 97.5 ms, end-to-end p95 23.6 s (one run) |
 | Game day on AWS | Done: worker alarm at 98 s, DLQ alarm at 701 s, 20/20 documents VERIFIED after redrive, no duplicate effects ([record](docs/game-day-2026-12-06.md)) |
-| Teardown | Done: stack deleted, residual inventory checked |
+| Teardown | Done once (2026-12-06): stack deleted, residual inventory checked |
 | Supply chain | Reproducible Lambda zip (same digest on the runner and locally), CycloneDX SBOM, signed provenance; deploy refuses unverified packages; tampered and wrong-signer packages rejected in CI |
 | Fuzzing | Hypothesis found that deeply nested JSON crashed the parser (HTTP 500); fixed, now a 400 with regression tests |
-| k6 load run | Not run yet |
+| k6 load run on AWS | Done: 300 SigV4-signed submits at 5/s, 100% accepted, 0 dropped; HTTP p95 110 ms, p99 187 ms; async end-to-end p50 2.8 s, p95 4.1 s, p99 21.0 s; 300/300 VERIFIED ([run](https://github.com/vzuliani97/cloud-event-gateway/actions/runs/47838719323)) |
+| Redeploy (release v0.2.0, attested package) | Done 2026-12-07, smoke test PASS; the stack stays up until its ExpiresAt tag (2027-01-07) |
 
 `evidence/index.json` lists each claim with its command, result and limitations. Nothing marked NOT_RUN is
 claimed anywhere else.

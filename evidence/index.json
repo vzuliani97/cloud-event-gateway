@@ -253,7 +253,7 @@
       "timestamp_utc": "2026-12-07T00:08:11Z",
       "command": "release.yml version=v0.1.1; python tools/package.py (local)",
       "expected": "same zip digest on runner and locally; SBOM; provenance attestation verifies with the release.yml signer",
-      "observed": "sha256 b342f1a8\u20263c0b on both; CycloneDX SBOM attached; gh attestation verify succeeded",
+      "observed": "sha256 b342f1a8…3c0b on both; CycloneDX SBOM attached; gh attestation verify succeeded",
       "status": "PASS",
       "artifact_path": "GitHub release v0.1.1",
       "sha256": "b342f1a8e971a9d14bfc3f72d4b77cce64f46c215645fdf7454d4fc9e9ff3c0b",
@@ -290,6 +290,28 @@
       "artifact_path": "tests/test_fuzz.py",
       "sha256": null,
       "limitations": "Found by a targeted probe written while adding the fuzz tests; the random generators alone had not hit it."
+    },
+    {
+      "id": "E-019",
+      "control_id": "A-01",
+      "environment": "aws us-east-2",
+      "timestamp_utc": "2026-12-07T14:20:00Z",
+      "command": "deploy.yml run 47837548631 (release_tag v0.2.0)",
+      "expected": "attestation verified, stack deployed, smoke PASS",
+      "observed": "attestation verified; stack deployed; smoke step passed",
+      "status": "PASS",
+      "limitations": "Same release as E-016."
+    },
+    {
+      "id": "E-020",
+      "control_id": "A-10",
+      "environment": "aws us-east-2, k6 on a GitHub-hosted runner",
+      "timestamp_utc": "2026-12-07T14:30:00Z",
+      "command": "load.yml run 47838719323: k6 constant-arrival-rate 5/s for 60 s, then read-back of every document",
+      "expected": ">=99% accepted, p95 submit <1.5 s, every document terminal within 90 s",
+      "observed": "300/300 accepted, 0 dropped; submit med 89 ms, p95 110 ms, p99 187 ms, max 1568 ms; end-to-end med 2772 ms, p95 4117 ms, p99 20978 ms; 300 VERIFIED, 0 not terminal",
+      "status": "PASS",
+      "limitations": "One run from one client region; includes cold starts; not a capacity test. Signer checked against botocore vectors in CI."
     }
   ]
 }
