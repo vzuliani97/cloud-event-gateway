@@ -74,6 +74,84 @@ Resources:
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
       PermissionsBoundary: !Ref SandboxBoundary
 
+  # Platform Assurance: read-only posture scans plus four narrow writes for its drills. Same OIDC rules as above,
+  # but only the platform-assurance repository, and no admin policy.
+  AssuranceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: portfolio-github-assurance
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/platform-assurance@*:environment:${GitHubEnvironment}"
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/SecurityAudit"
+      PermissionsBoundary: !Ref SandboxBoundary
+      Policies:
+        - PolicyName: assurance-drills
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # C-01 drift drill: a private, empty, tagged fixture bucket created and deleted in the same run.
+              - Sid: DriftFixtureBucket
+                Effect: Allow
+                Action:
+                  - s3:CreateBucket
+                  - s3:DeleteBucket
+                  - s3:ListBucket
+                  - s3:PutBucketTagging
+                  - s3:PutEncryptionConfiguration
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:PutBucketPolicy
+                  - s3:PutBucketOwnershipControls
+                Resource: !Sub "arn:${AWS::Partition}:s3:::pa-drift-*"
+              # C-02/C-03 recovery drill: backups under one prefix of the state bucket, SSE-KMS with the S3 key.
+              - Sid: RecoveryBackups
+                Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
+                Resource: !Sub "${StateBucket.Arn}/assurance/*"
+              - Sid: S3ManagedKeyThroughS3Only
+                Effect: Allow
+                Action: [kms:GenerateDataKey, kms:Decrypt]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "s3.${AWS::Region}.amazonaws.com"
+              # C-04 resources drill: one small sandbox volume, created tagged and deleted only if still tagged.
+              - Sid: CreateTaggedSandboxVolume
+                Effect: Allow
+                Action: ec2:CreateVolume
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/Environment: portfolio-sandbox
+                    aws:RequestTag/Project: platform-assurance
+              - Sid: TagOnlyAtCreation
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*"
+                Condition:
+                  StringEquals:
+                    ec2:CreateAction: CreateVolume
+              - Sid: DeleteOnlyOwnSandboxVolumes
+                Effect: Allow
+                Action: ec2:DeleteVolume
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Environment: portfolio-sandbox
+                    aws:ResourceTag/Project: platform-assurance
+
   SandboxBoundary:
     Type: AWS::IAM::ManagedPolicy
     Metadata:
@@ -293,6 +371,9 @@ Outputs:
   DeployRoleArn:
     Description: Save as the AWS_DEPLOY_ROLE_ARN variable of the GitHub environment
     Value: !GetAtt DeployRole.Arn
+  AssuranceRoleArn:
+    Description: Save as the AWS_ASSURANCE_ROLE_ARN variable of platform-assurance's aws-sandbox environment
+    Value: !GetAtt AssuranceRole.Arn
   StateBucketName:
     Description: Save as the TF_STATE_BUCKET and ARTIFACT_BUCKET variables of the GitHub environment
     Value: !Ref StateBucket
