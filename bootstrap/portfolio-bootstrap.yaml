@@ -248,6 +248,15 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
               - !GetAtt StateBucket.Arn
+              - !GetAtt TrailBucket.Arn
+          - Sid: ProtectTheAuditTrail
+            Effect: Deny
+            Action:
+              - cloudtrail:StopLogging
+              - cloudtrail:DeleteTrail
+              - cloudtrail:UpdateTrail
+              - cloudtrail:PutEventSelectors
+            Resource: !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/portfolio-audit"
           - Sid: RolesItCreatesMustKeepTheBoundary
             Effect: Deny
             Action:
@@ -321,6 +330,92 @@ Resources:
             Condition:
               Bool:
                 aws:SecureTransport: "false"
+
+  # Account audit trail, added after platform-assurance reported "no logging multi-region trail". The first
+  # copy of management events is free; storage is a few MB a month and expires after 90 days.
+  TrailBucket:
+    Type: AWS::S3::Bucket
+    Metadata:
+      checkov:
+        skip:
+          - { id: CKV_AWS_18, comment: "Access logs of the audit-log bucket would need a third bucket; out of scope for the sandbox." }
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "portfolio-trail-${AWS::AccountId}-${AWS::Region}"
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-trail-logs
+            Status: Enabled
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+
+  TrailBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref TrailBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt TrailBucket.Arn
+              - !Sub "${TrailBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          - Sid: CloudTrailAclCheck
+            Effect: Allow
+            Principal: { Service: cloudtrail.amazonaws.com }
+            Action: s3:GetBucketAcl
+            Resource: !GetAtt TrailBucket.Arn
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/portfolio-audit"
+          - Sid: CloudTrailWrite
+            Effect: Allow
+            Principal: { Service: cloudtrail.amazonaws.com }
+            Action: s3:PutObject
+            Resource: !Sub "${TrailBucket.Arn}/AWSLogs/${AWS::AccountId}/*"
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/portfolio-audit"
+
+  AuditTrail:
+    Type: AWS::CloudTrail::Trail
+    DependsOn: TrailBucketPolicy
+    Metadata:
+      checkov:
+        skip:
+          - { id: CKV_AWS_35, comment: "SSE-S3 on the bucket; a CMK costs USD 1/month and the trail holds no payloads." }
+          - { id: CKV_AWS_252, comment: "No SNS topic: nobody subscribes in the sandbox." }
+          - { id: CKV2_AWS_10, comment: "No CloudWatch Logs delivery: ingestion is billed; S3 copy is enough here." }
+    Properties:
+      TrailName: portfolio-audit
+      S3BucketName: !Ref TrailBucket
+      IsLogging: true
+      IsMultiRegionTrail: true
+      IncludeGlobalServiceEvents: true
+      EnableLogFileValidation: true
 
   # E-mails at USD 5, 10 and 15 of actual spend and at 100% of forecast spend. Budgets alert, they do not
   # stop spending, and billing data can lag by hours: teardown discipline is still required.
