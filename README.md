@@ -112,5 +112,4 @@ but do not stop spending, and billing data lags; real cost is recorded only once
 
 ## Credits
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Implementation was AI-assisted (Claude). The author reviews
-the changes and runs the live verification; `evidence/index.json` shows what has actually been run.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). `evidence/index.json` records what has actually been run.
