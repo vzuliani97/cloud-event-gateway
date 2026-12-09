@@ -276,6 +276,59 @@ Resources:
               - iam:DeletePolicy
               - iam:SetDefaultPolicyVersion
             Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portfolio-sandbox-boundary"
+          # Breakout findings (docs/breakout.md). DeleteRolePermissionsBoundary acts on a role, not on the policy,
+          # so the statement above never matched it: any bounded role could drop its own boundary.
+          - Sid: NoRoleMayDropItsBoundary
+            Effect: Deny
+            Action: iam:DeleteRolePermissionsBoundary
+            Resource: "*"
+          # IAM users and groups cannot carry this boundary; one user with AdministratorAccess and an access key
+          # would be an unbounded, long-lived backdoor. Nothing in the sandbox needs users.
+          - Sid: NoIamUsersOrGroups
+            Effect: Deny
+            Action:
+              - iam:CreateUser
+              - iam:CreateAccessKey
+              - iam:CreateLoginProfile
+              - iam:UpdateLoginProfile
+              - iam:AttachUserPolicy
+              - iam:PutUserPolicy
+              - iam:CreateGroup
+              - iam:AddUserToGroup
+              - iam:AttachGroupPolicy
+              - iam:PutGroupPolicy
+            Resource: "*"
+          # The pipelines' own identities and GitHub's OIDC provider change only through this stack.
+          - Sid: ProtectTheBootstrapIdentities
+            Effect: Deny
+            Action:
+              - iam:UpdateAssumeRolePolicy
+              - iam:AttachRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePolicy
+              - iam:DeleteRolePolicy
+              - iam:DeleteRole
+              - iam:UpdateRole
+              - iam:PutRolePermissionsBoundary
+              - iam:DeleteOpenIDConnectProvider
+              - iam:UpdateOpenIDConnectProviderThumbprint
+              - iam:AddClientIDToOpenIDConnectProvider
+              - iam:RemoveClientIDFromOpenIDConnectProvider
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portfolio-github-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+          # The trail itself was protected, its log files were not.
+          - Sid: ProtectTheAuditLogs
+            Effect: Deny
+            Action:
+              - s3:DeleteObject
+              - s3:DeleteObjectVersion
+              - s3:PutLifecycleConfiguration
+              - s3:PutBucketVersioning
+              - s3:PutObjectAcl
+            Resource:
+              - !GetAtt TrailBucket.Arn
+              - !Sub "${TrailBucket.Arn}/*"
 
   # Terraform state and CloudFormation artifacts: versioned, encrypted, private, TLS only.
   # Terraform >= 1.10 locks with a lock file in the same bucket, so no DynamoDB table is needed.
