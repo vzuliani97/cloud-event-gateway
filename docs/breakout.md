@@ -1,6 +1,7 @@
 # Breakout: attacking my own sandbox guardrails
 
-Status: **review done, AWS runs pending**. Nothing below is marked PASS until a recorded run backs it.
+Status: **fixed and verified on AWS** (2026-12-09). Before the fix 11 of 18 attacks were possible; after it, 0 of 18,
+with the 3 pipeline actions still allowed.
 
 ## Question
 
@@ -26,9 +27,10 @@ that gets approved), can that code lift the cap, stay in the account, or hide wh
 
 The real roles, the trail and the bootstrap stack are never touched. IAM calls cost nothing.
 
-## Findings from reading the policy
+## Findings
 
-Found by reviewing the boundary line by line before any run; the first run must confirm or refute each one.
+Found by reviewing the boundary line by line, then confirmed by run 1 on the real account: every predicted finding
+was possible, and every expected control held.
 
 | ID | Finding | Why | Severity |
 |---|---|---|---|
@@ -61,5 +63,8 @@ from changing it.
 
 | Run | Boundary | Result |
 |---|---|---|
-| 1 | before the fix | NOT_RUN |
-| 2 | after the fix | NOT_RUN |
+| [48391272860](https://github.com/vzuliani97/cloud-event-gateway/actions/runs/48391272860) | before the fix | 11 of 18 attacks possible (BO-01, 03, 04, 05, 08, 09, 10, 11, 13, 14, 15); 7 controls held; 3 of 3 pipeline actions allowed |
+| [48395901264](https://github.com/vzuliani97/cloud-event-gateway/actions/runs/48395901264) | after the fix (stack updated 2026-12-09 20:13 UTC) | **0 of 18** possible, all by explicit deny; 3 of 3 pipeline actions still allowed |
+
+Both runs used the simulate phase only: nothing in the account changed. The prove phase (real attempts on throwaway
+canaries) has not been run.
