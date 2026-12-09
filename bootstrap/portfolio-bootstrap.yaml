@@ -66,6 +66,7 @@ Resources:
                   - !Sub "repo:${GitHubOwner}/nekobet:environment:${GitHubEnvironment}"
                   - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/cloud-event-gateway@*:environment:${GitHubEnvironment}"
                   - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/opscircuit@*:environment:${GitHubEnvironment}"
+                  - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/lantern@*:environment:${GitHubEnvironment}"
                   - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/nekobet@*:environment:${GitHubEnvironment}"
       # The stacks create IAM roles, KMS keys, Lambda, EKS and VPC resources, so the role needs broad rights. Two
       # limits keep it a sandbox role: only jobs in the approved GitHub environment can assume it, and the
