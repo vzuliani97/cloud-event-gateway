@@ -19,13 +19,13 @@ deliveries never produce a second outcome. This service provides those guarantee
 **Proof on AWS:** 300 signed requests at p95 110 ms; 100 duplicate submissions processed once; game day alarm in 98 s
 with nothing lost ([report](docs/game-day-2026-12-06.md)) · **Breakout:** the account's guardrails attacked from this
 repository's deploy role, 11 of 18 escalation paths found and closed, 0 of 18 after the fix
-([report](docs/breakout.md)) · **tests:** 61 Python tests (moto, fuzzing), 53 Java tests.
+([report](docs/breakout.md)) · **tests:** 61 Python tests (moto, Hypothesis fuzzing) plus JUnit tests for the Java client.
 
 ## Status
 
 | Area | State |
 |---|---|
-| Code, unit/contract/negative/template/fuzz tests (moto, Hypothesis) | Done: 53 tests |
+| Code, unit/contract/negative/template/fuzz tests (moto, Hypothesis) | Done: 61 tests |
 | Java SigV4 client vs botocore vectors | Done: 6 JUnit tests |
 | CloudFormation (cfn-lint, Checkov) | Done: 0 failed checks, every skip justified inline |
 | AWS deployment and live smoke test | Done in us-east-2: 12/12 checks PASS |
