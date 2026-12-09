@@ -1,0 +1,74 @@
+name: breakout
+
+# Manual only. Attacks the sandbox guardrails from inside the deploy role, the way a compromised CI job would:
+# policy-simulator checks for every escalation path, then real attempts on throwaway canaries that are deleted
+# in the same run, then a look-up of those attempts in the account's CloudTrail logs.
+# Changes nothing outside the canaries. See docs/breakout.md.
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: simulate (no changes), prove (canaries only) or all
+        type: choice
+        options: [all, simulate, prove]
+        default: all
+      fail_on_findings:
+        description: Fail the run if an escalation is possible
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-sandbox
+  cancel-in-progress: false
+
+jobs:
+  breakout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: aws-sandbox # protected: requires owner approval
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }} # a secret so the log masks the account ID
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: breakout-${{ github.run_id }}
+          mask-aws-account-id: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: pip install --require-hashes -r requirements/deploy.txt
+      - name: Attack the guardrails
+        env:
+          PHASE: ${{ inputs.phase }}
+          FAIL: ${{ inputs.fail_on_findings && '--fail-on-findings' || '--no-fail-on-findings' }}
+        run: python tools/breakout.py --region "$AWS_REGION" --phase "$PHASE" "$FAIL" --out reports/breakout.json
+      - name: Report
+        if: always()
+        run: |
+          test -f reports/breakout.json || exit 0
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("reports/breakout.json"))
+          print("| Case | Attempt | Decision | Result |\n|---|---|---|---|")
+          for c in r["simulation"]:
+              print(f"| {c['id']} | {c['title']} | {c['decision']} | {c['result']} |")
+          for p in r["proof"]:
+              print(f"\n- Real attempt {p['id']}: {p['attempt']} -> **{p['outcome']}**")
+          if r["cloudtrail"]:
+              print(f"\nCloudTrail: {json.dumps(r['cloudtrail']['found'])}")
+          print(f"\n**Summary:** {json.dumps(r['summary'])}")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: breakout-${{ github.run_id }}
+          path: reports/breakout.json
+          if-no-files-found: ignore
+          retention-days: 90
